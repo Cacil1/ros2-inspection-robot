@@ -1,0 +1,21 @@
+controller_manager:
+  ros__parameters:
+    update_rate: 100
+    use_sim_time: true
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    diff_drive_controller:
+      type: diff_drive_controller/DiffDriveController
+
+diff_drive_controller:
+  ros__parameters:
+    left_wheel_names:   [wheel_left_joint]
+    right_wheel_names:  [wheel_right_joint]
+    wheel_separation: 0.11916      # = 2 × 0.05958，与 URDF 一致
+    wheel_radius:    0.03315       # 与 URDF cylinder radius 一致
+    wheels_per_side: 1
+    use_stamped_vel: false          # 让它直接收 geometry_msgs/Twist
+    use_sim_time: true
+    base_frame_id: base_footprint
+    odom_frame_id: odom
+    publish_rate: 50.0
