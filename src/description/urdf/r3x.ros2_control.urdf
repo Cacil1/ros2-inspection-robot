@@ -7,7 +7,6 @@
   <material name="black"><color rgba="0.05 0.05 0.05 1"/></material>
 
   <!-- ==================== base_footprint：贴地投影坐标系 ==================== -->
-  <!-- 抬升量 0.06277 = 轮子最低点 |−62.7716mm|（check_stl.py 实测） -->
   <link name="base_footprint"/>
 
   <joint name="footprint_joint" type="fixed">
@@ -99,12 +98,6 @@
   </link>
 
   <!-- ==================== 万向轮 ==================== -->
-  <!-- 修改1：fixed → continuous（绕竖直轴的swivel）。
-       fixed joint 在 URDF→SDF 转换时会被合并进 base_link，
-       <gazebo reference="caster_link"> 的摩擦参数随之丢失（退回默认 mu=1），
-       这是万向轮拖拽偏航的根源之一。改为 continuous 后参数确定生效。
-       joint 位置放在 caster 正上方（x=-0.0748 为 mesh 的 x 中点），
-       z 下移 0.0048：实测 caster 触地点悬空 3.8mm，压入 1mm 保证稳定承载。 -->
   <joint name="caster_swivel" type="continuous">
     <parent link="base_link"/>
     <child link="caster_link"/>
@@ -114,8 +107,6 @@
   </joint>
 
   <link name="caster_link">
-    <!-- 修改2：visual 的 mesh 用 origin 补偿 joint 的平移（x +0.0748），
-         保持 mesh 在世界中的位置与原来完全一致，只有 z 方向随 joint 下沉 4.8mm -->
     <visual>
       <origin xyz="0.0748 0 0" rpy="0 0 0"/>
       <geometry>
@@ -123,18 +114,12 @@
       </geometry>
       <material name="black"/>
     </visual>
-    <!-- 修改3：碰撞体从多面体 mesh 换成球。
-         mesh 碰撞体由一圈平面片近似球面，各面片摩擦方向不一致，
-         是方向性侧向力的来源；球面接触点唯一、各向同性。
-         球底 = 球心z(-0.042) - 半径(0.017) = -0.059，与原 mesh 最低点(-0.058996)对齐；
-         世界触地高度 = 0.06277 - 0.0048 - 0.059 ≈ -0.001（压入 1mm，与轮子软接触下陷匹配） -->
     <collision>
       <origin xyz="0 0 -0.042" rpy="0 0 0"/>
       <geometry>
         <sphere radius="0.017"/>
       </geometry>
     </collision>
-    <!-- inertial 同样补偿 joint 平移：原 (-0.0748, 0, -0.032) → 新 (0, 0, -0.0272) -->
     <inertial>
       <origin xyz="0 0 -0.0272"/>
       <mass value="0.1"/>
@@ -159,9 +144,6 @@
     <minDepth>0.001</minDepth>
   </gazebo>
 
-  <!-- 修改4：万向轮低摩擦（连续 joint 现在能真正读到这里的参数）。
-       不取严格 0：完全无摩擦的接触在某些求解器步长下会产生微小抖动，
-       0.05 的量级足够让它"只支撑不驱动"，又保持数值稳定 -->
   <gazebo reference="caster_link">
     <mu1>0.05</mu1>
     <mu2>0.05</mu2>

@@ -21,7 +21,8 @@ def generate_launch_description():
     robot_description_content = robot_description_content.replace(
             '$(find description)', pkg_share)
 
-    # 让 Gazebo 能解析 model://description/...
+    # URDF中使用了mesh文件，gazebo需要知道mesh的路径。这里设置GZ_SIM_RESOURCE_PATH环境变量，指向description包的share目录
+    # 这个环境变量只会影响之后启动的进程，并且只影响launch启动的进程，在外面的shell中不生效
     gz_resource_path = os.path.join(get_package_prefix('description'), 'share')
     set_gz_resource_path = SetEnvironmentVariable(
         name='GZ_SIM_RESOURCE_PATH',
@@ -48,7 +49,7 @@ def generate_launch_description():
         output='screen',
     )
 
-    # 启动gazebo，添加世界模型
+    # 启动gazebo，添加世界
     world_file = os.path.join(pkg_share, 'config', 'house.sdf')
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -69,7 +70,7 @@ def generate_launch_description():
         output='screen',
     )
 
-    # 
+    # 把机器人模型放进gazebo世界
     spawn_robot = Node(
         package='ros_gz_sim',
         executable='create',
@@ -92,6 +93,24 @@ def generate_launch_description():
     )
     # 再延迟 spawner，等模型 spawn 完、controller_manager 起好
     controllers_delayed = TimerAction(period=8.0, actions=[spawn_controllers])
+
+
+    # t=0s    launch 启动
+    #     ├─ robot_state_publisher 起来，立刻发布 /robot_description
+    #     ├─ gz_sim.launch.py 开始拉起 gz server + GUI（要几秒）
+    #     └─ rviz 起来
+
+    # t=5s    spawn_robot 启动：
+    #           ros_gz_sim create -topic robot_description
+    #           → 订阅 /robot_description 拿到 URDF
+    #           → 调 Gazebo 的 spawn 服务把模型放进世界
+
+    # t≈5~7s  模型被 spawn 进世界后，它自带的 gz_ros2_control 插件才执行 Configure
+    #         → 这时 controller_manager 节点才出现
+
+    # t=8s    spawner 启动 → 找 /controller_manager/list_controllers
+    #         → 加载并激活 joint_state_broadcaster、diff_drive_controller
+
 
     return LaunchDescription([
         set_gz_resource_path,
