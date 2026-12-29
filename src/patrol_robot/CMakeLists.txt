@@ -12,11 +12,12 @@ find_package(rclcpp_action REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(patrol_interfaces REQUIRED)
+find_package(behaviortree_cpp REQUIRED)
 
-add_executable(patrol_node src/patrol_node.cpp)
-target_include_directories(patrol_node PUBLIC
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:include>)
+add_executable(patrol_node
+  src/main.cpp
+  src/patrol_node.cpp
+)
 
 ament_target_dependencies(patrol_node
   rclcpp
@@ -24,12 +25,18 @@ ament_target_dependencies(patrol_node
   geometry_msgs
   nav2_msgs
   patrol_interfaces
+  behaviortree_cpp
+)
+
+target_include_directories(patrol_node
+  PRIVATE
+  include
 )
 
 install(TARGETS patrol_node
   DESTINATION lib/${PROJECT_NAME})
 
-install(DIRECTORY config
+install(DIRECTORY config behavior_trees
   DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)

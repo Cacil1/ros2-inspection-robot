@@ -1,8 +1,10 @@
 patrol_node:
   ros__parameters:
-    # 每个目标点由 [x, y, yaw] 三元组构成，按顺序循环
-    waypoints: [0.0, 0.0, 0.0,
-                2.0, 0.0, 1.57,
-                2.0, 2.0, 3.14,
-                0.0, 2.0, -1.57]
-    image_dir: "/tmp/patrol_images"
+    # [x, y, yaw] 三元组，yaw 为弧度
+    waypoints: [1.0, 2.0, 0.0, 3.5, 4.2, 1.5708, 5.0, 1.0, -1.5708]
+    image_dir: /tmp/patrol_images
+    loop: true                 # false = 只跑一轮就退出
+    bt_xml: ""                 # 留空用内置树；填路径则加载外部 xml
+    bt_tick_ms: 100            # 行为树 tick 周期
+    enable_groot: true         # 打开 Groot2 可视化
+    groot_port: 1667

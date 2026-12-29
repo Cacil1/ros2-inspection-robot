@@ -3,21 +3,54 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <thread>
+#include <type_traits>
+#include <utility>
+
+#include "patrol_robot/bt_nodes.hpp"
 
 namespace patrol_robot
 {
+    const char *kDefaultTreeXml = R"(
+<root BTCPP_format="4" main_tree_to_execute="PatrolLoop">
+  <BehaviorTree ID="PatrolLoop">
+    <KeepRunningUntilFailure>
+      <Sequence>
+        <NextWaypoint goal="{goal}" index="{idx}"/>
+        <ForceSuccess>
+          <Sequence>
+            <RetryUntilSuccessful num_attempts="3">
+              <NavigateToPose goal="{goal}"/>
+            </RetryUntilSuccessful>
+            <SpeakText index="{idx}"/>
+            <CaptureImage index="{idx}"/>
+          </Sequence>
+        </ForceSuccess>
+      </Sequence>
+    </KeepRunningUntilFailure>
+  </BehaviorTree>
+</root>
+)";
 
-    PatrolNode::PatrolNode() : Node("patrol_node")
+    PatrolNode::PatrolNode(const rclcpp::NodeOptions &options)
+        : rclcpp::Node("patrol_node", options)
     {
         this->declare_parameter<std::vector<double>>("waypoints", std::vector<double>{});
         this->declare_parameter<std::string>("image_dir", "/tmp/patrol_images");
+        this->declare_parameter<bool>("loop", true);
+        this->declare_parameter<std::string>("bt_xml", "");
+        this->declare_parameter<int>("bt_tick_ms", 100);
+        this->declare_parameter<bool>("enable_groot", true);
+        this->declare_parameter<int>("groot_port", 1667);
 
         image_dir_ = this->get_parameter("image_dir").as_string();
-        std::filesystem::create_directories(image_dir_);
+        loop_ = this->get_parameter("loop").as_bool();
+        bt_xml_ = this->get_parameter("bt_xml").as_string();
+        bt_tick_ms_ = static_cast<int>(this->get_parameter("bt_tick_ms").as_int());
+        enable_groot_ = this->get_parameter("enable_groot").as_bool();
+        groot_port_ = static_cast<int>(this->get_parameter("groot_port").as_int());
 
-        nav_client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
-        speak_client_ = this->create_client<patrol_interfaces::srv::SpeakText>("speak_text");
-        capture_client_ = this->create_client<patrol_interfaces::srv::CaptureImage>("capture_image");
+        std::filesystem::create_directories(image_dir_);
 
         loadWaypoints();
     }
@@ -25,10 +58,16 @@ namespace patrol_robot
     void PatrolNode::loadWaypoints()
     {
         auto flat = this->get_parameter("waypoints").as_double_array();
-        if (flat.empty() || flat.size() % 3 != 0)
+
+        if (flat.empty())
         {
-            RCLCPP_ERROR(get_logger(),
-                         "waypoints 参数必须为 [x,y,yaw] 三元组列表，当前 size=%zu", flat.size());
+            RCLCPP_ERROR(get_logger(), "waypoints 参数为空，无法巡检");
+            return;
+        }
+        if (flat.size() % 3 != 0)
+        {
+            RCLCPP_ERROR(
+                get_logger(), "waypoints 必须为 [x,y,yaw] 三元组列表，当前 size=%zu", flat.size());
             return;
         }
 
@@ -37,153 +76,152 @@ namespace patrol_robot
             geometry_msgs::msg::PoseStamped pose;
             pose.header.frame_id = "map";
             pose.header.stamp = this->now();
+
             pose.pose.position.x = flat[i];
             pose.pose.position.y = flat[i + 1];
             pose.pose.position.z = 0.0;
 
-            double yaw = flat[i + 2];
-            pose.pose.orientation.x = 0.0;
-            pose.pose.orientation.y = 0.0;
+            const double yaw = flat[i + 2];
             pose.pose.orientation.z = std::sin(yaw / 2.0);
             pose.pose.orientation.w = std::cos(yaw / 2.0);
 
             waypoints_.push_back(pose);
         }
-        RCLCPP_INFO(get_logger(), "已加载 %zu 个目标点", waypoints_.size());
+
+        RCLCPP_INFO(get_logger(), "已加载 %zu 个目标点（循环模式: %s）",
+                    waypoints_.size(), loop_ ? "true" : "false");
     }
 
-    void PatrolNode::startPatrol()
+    bool PatrolNode::nextWaypoint(geometry_msgs::msg::PoseStamped &pose, int &index)
     {
-        RCLCPP_INFO(get_logger(), "等待 navigate_to_pose action server...");
-        if (!nav_client_->wait_for_action_server(std::chrono::seconds(60)))
+        if (waypoints_.empty())
+        {
+            return false;
+        }
+
+        size_t i = wp_index_.load();
+        if (!loop_ && i >= waypoints_.size())
+        {
+            return false; // 单轮模式：跑完一轮就结束
+        }
+        i %= waypoints_.size();
+
+        pose = waypoints_[i];
+        index = static_cast<int>(i) + 1;
+        wp_index_.store(i + 1);
+        return true;
+    }
+
+    std::string PatrolNode::nextImagePath(int index)
+    {
+        const int seq = image_seq_++;
+        return image_dir_ + "/patrol_p" + std::to_string(index) +
+               "_" + std::to_string(seq) + ".jpg";
+    }
+
+    void PatrolNode::registerNodes(BT::BehaviorTreeFactory &factory)
+    {
+        factory.registerNodeType<NavigateToPoseAction>("NavigateToPose");
+        factory.registerNodeType<SpeakTextAction>("SpeakText");
+        factory.registerNodeType<CaptureImageAction>("CaptureImage");
+        factory.registerNodeType<NextWaypoint>("NextWaypoint");
+    }
+
+    int PatrolNode::run()
+    {
+        if (waypoints_.empty())
+        {
+            RCLCPP_ERROR(get_logger(), "没有可用点位，退出");
+            return 1;
+        }
+
+        const auto node = shared_from_this();
+
+        // -----------------------------------------------------------------
+        // 就绪等待：此处阻塞是安全的，因为还没进入 BT tick 循环
+        // -----------------------------------------------------------------
+        RCLCPP_INFO(get_logger(), "等待 navigate_to_pose action server ...");
+        auto nav_client = rclcpp_action::create_client<NavigateToPose>(node, "navigate_to_pose");
+        if (!nav_client->wait_for_action_server(std::chrono::seconds(60)))
         {
             RCLCPP_ERROR(get_logger(), "等待 navigate_to_pose 超时");
-            return;
+            return 1;
         }
 
-        RCLCPP_INFO(get_logger(), "等待 speak_text service...");
-        if (!speak_client_->wait_for_service(std::chrono::seconds(30)))
+        auto speak_client = node->create_client<patrol_interfaces::srv::SpeakText>("speak_text");
+        RCLCPP_INFO(get_logger(), "等待 speak_text service ...");
+        if (!speak_client->wait_for_service(std::chrono::seconds(30)))
         {
             RCLCPP_ERROR(get_logger(), "等待 speak_text 超时");
-            return;
+            return 1;
         }
 
-        RCLCPP_INFO(get_logger(), "等待 capture_image service...");
-        if (!capture_client_->wait_for_service(std::chrono::seconds(30)))
+        auto capture_client =
+            node->create_client<patrol_interfaces::srv::CaptureImage>("capture_image");
+        RCLCPP_INFO(get_logger(), "等待 capture_image service ...");
+        if (!capture_client->wait_for_service(std::chrono::seconds(30)))
         {
             RCLCPP_ERROR(get_logger(), "等待 capture_image 超时");
-            return;
+            return 1;
         }
+        nav_client.reset();
+        speak_client.reset();
+        capture_client.reset();
 
-        RCLCPP_INFO(get_logger(), "开始循环巡逻");
+        // -----------------------------------------------------------------
+        // 建树
+        // -----------------------------------------------------------------
+        BT::BehaviorTreeFactory factory;
+        registerNodes(factory);
 
-        while (rclcpp::ok())
+        auto blackboard = BT::Blackboard::create();
+        blackboard->set<rclcpp::Node::SharedPtr>("node", node);
+        blackboard->set<PatrolNode *>("patrol", this);
+
+        BT::Tree tree;
+        if (!bt_xml_.empty())
         {
-            for (size_t i = 0; i < waypoints_.size(); ++i)
-            {
-                if (!rclcpp::ok())
-                {
-                    break;
-                }
-
-                RCLCPP_INFO(get_logger(), ">>> 前往第 %zu 个目标点", i + 1);
-                if (!navigateTo(waypoints_[i]))
-                {
-                    RCLCPP_WARN(get_logger(), "第 %zu 个目标点导航失败，跳过", i + 1);
-                    continue;
-                }
-
-                callSpeak("已到达目标点 " + std::to_string(i + 1));
-
-                std::string path = image_dir_ + "/patrol_" +
-                                   std::to_string(image_index_++) + ".jpg";
-                callCapture(path);
-            }
-            RCLCPP_INFO(get_logger(), "一轮巡逻完成，重新开始循环");
+            RCLCPP_INFO(get_logger(), "从文件加载行为树: %s", bt_xml_.c_str());
+            tree = factory.createTreeFromFile(bt_xml_, blackboard);
         }
-    }
-
-    bool PatrolNode::navigateTo(const geometry_msgs::msg::PoseStamped &pose)
-    {
-        NavigateToPose::Goal goal;
-        goal.pose = pose;
-        goal.pose.header.stamp = this->now();
-
-        auto goal_future = nav_client_->async_send_goal(goal);      // 异步发送
-        if (rclcpp::spin_until_future_complete(     // 驱动 executor 处理回调，直到 goal_future 变 ready后停止
-                this->get_node_base_interface(), goal_future) != rclcpp::FutureReturnCode::SUCCESS)
+        else
         {
-            RCLCPP_ERROR(get_logger(), "发送导航目标失败");
-            return false;
+            RCLCPP_INFO(get_logger(), "使用内置默认行为树");
+            tree = factory.createTreeFromText(kDefaultTreeXml, blackboard);
         }
 
-        auto goal_handle = goal_future.get();
-        if (!goal_handle)
+        // -----------------------------------------------------------------
+        // Groot2 可视化（可选）
+        // -----------------------------------------------------------------
+        std::unique_ptr<BT::Groot2Publisher> groot;
+        if (enable_groot_)
         {
-            RCLCPP_ERROR(get_logger(), "目标被拒绝");
-            return false;
+            groot = std::make_unique<BT::Groot2Publisher>(
+                tree, static_cast<uint16_t>(groot_port_));
+            RCLCPP_INFO(get_logger(), "Groot2 监听端口 %d", groot_port_);
         }
 
-        auto result_future = nav_client_->async_get_result(goal_handle);    // 异步发送
-        if (rclcpp::spin_until_future_complete(     // 驱动 executor 处理回调，直到 result_future 变 ready后停止
-                this->get_node_base_interface(), result_future) != rclcpp::FutureReturnCode::SUCCESS)
+        // -----------------------------------------------------------------
+        // 核心：tick 与 spin 交替进行，节点内部绝不 spin
+        // -----------------------------------------------------------------
+        rclcpp::executors::SingleThreadedExecutor executor;
+        executor.add_node(node);
+
+        BT::NodeStatus status = BT::NodeStatus::RUNNING;
+        RCLCPP_INFO(get_logger(), "行为树开始运行，tick 周期 %d ms", bt_tick_ms_);
+
+        while (rclcpp::ok() && status == BT::NodeStatus::RUNNING)
         {
-            RCLCPP_ERROR(get_logger(), "等待导航结果失败");
-            return false;
+            status = tree.tickExactlyOnce(); // ← 唯一改动
+            executor.spin_some();
+            std::this_thread::sleep_for(std::chrono::milliseconds(bt_tick_ms_));
         }
 
-        auto result = result_future.get();
-        if (result.code == rclcpp_action::ResultCode::SUCCEEDED)
-        {
-            RCLCPP_INFO(get_logger(), "已到达目标点");
-            return true;
-        }
+        // 收尾：让正在 RUNNING 的节点（如导航）走 onHalted() 取消目标
+        tree.haltTree();
 
-        RCLCPP_WARN(get_logger(), "导航未成功，code=%d",
-                    static_cast<int>(result.code));
-        return false;
-    }
-
-    bool PatrolNode::callSpeak(const std::string &text)
-    {
-        auto req = std::make_shared<patrol_interfaces::srv::SpeakText::Request>();
-        req->text = text;
-
-        auto future = speak_client_->async_send_request(req);
-        if (rclcpp::spin_until_future_complete(
-                this->get_node_base_interface(), future) != rclcpp::FutureReturnCode::SUCCESS)
-        {
-            RCLCPP_WARN(get_logger(), "调用 speak_text 失败");
-            return false;
-        }
-        auto res = future.get();
-        return res->success;
-    }
-
-    bool PatrolNode::callCapture(const std::string &path)
-    {
-        auto req = std::make_shared<patrol_interfaces::srv::CaptureImage::Request>();
-        req->file_path = path;
-
-        auto future = capture_client_->async_send_request(req);
-        if (rclcpp::spin_until_future_complete(
-                this->get_node_base_interface(), future) != rclcpp::FutureReturnCode::SUCCESS)
-        {
-            RCLCPP_WARN(get_logger(), "调用 capture_image 失败");
-            return false;
-        }
-        auto res = future.get();
-        return res->success;
+        RCLCPP_INFO(get_logger(), "行为树结束，status=%d", static_cast<int>(status));
+        return status == BT::NodeStatus::SUCCESS ? 0 : 2;
     }
 
 } // namespace patrol_robot
-
-int main(int argc, char **argv)
-{
-    rclcpp::init(argc, argv);
-    auto node = std::make_shared<patrol_robot::PatrolNode>();
-    // 主线程同步运行巡逻循环，内部使用 spin_until_future_complete 处理回调
-    node->startPatrol();
-    rclcpp::shutdown();
-    return 0;
-}
