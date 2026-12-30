@@ -116,9 +116,7 @@ namespace patrol_robot
 
         const auto node = shared_from_this();
 
-        // -----------------------------------------------------------------
-        // 就绪等待：此处阻塞是安全的，因为还没进入 BT tick 循环
-        // -----------------------------------------------------------------
+        // 初始化导航、语音、拍照客户端，确保它们就绪
         RCLCPP_INFO(get_logger(), "等待 navigate_to_pose action server ...");
         auto nav_client = rclcpp_action::create_client<NavigateToPose>(node, "navigate_to_pose");
         if (!nav_client->wait_for_action_server(std::chrono::seconds(60)))
@@ -126,6 +124,7 @@ namespace patrol_robot
             RCLCPP_ERROR(get_logger(), "等待 navigate_to_pose 超时");
             return 1;
         }
+        RCLCPP_INFO(get_logger(), "navigate_to_pose action server 已就绪");
 
         auto speak_client = node->create_client<patrol_interfaces::srv::SpeakText>("speak_text");
         RCLCPP_INFO(get_logger(), "等待 speak_text service ...");
@@ -134,6 +133,7 @@ namespace patrol_robot
             RCLCPP_ERROR(get_logger(), "等待 speak_text 超时");
             return 1;
         }
+        RCLCPP_INFO(get_logger(), "speak_text service 已就绪");
 
         auto capture_client =
             node->create_client<patrol_interfaces::srv::CaptureImage>("capture_image");
@@ -143,19 +143,20 @@ namespace patrol_robot
             RCLCPP_ERROR(get_logger(), "等待 capture_image 超时");
             return 1;
         }
+        RCLCPP_INFO(get_logger(), "capture_image service 已就绪");
+
         nav_client.reset();
         speak_client.reset();
         capture_client.reset();
 
-        // -----------------------------------------------------------------
-        // 建树
-        // -----------------------------------------------------------------
+        // 加载行为树
         BT::BehaviorTreeFactory factory;
         registerNodes(factory);
 
+        // 创建黑板
         auto blackboard = BT::Blackboard::create();
-        blackboard->set<rclcpp::Node::SharedPtr>("node", node);
-        blackboard->set<PatrolNode *>("patrol", this);
+        blackboard->set<rclcpp::Node::SharedPtr>("node", node);     // 存一个ROS2节点指针
+        blackboard->set<PatrolNode *>("patrol", this);      // 存PatrolNode类的指针
 
         BT::Tree tree;
         std::string pkg_share = ament_index_cpp::get_package_share_directory("patrol_robot");
@@ -171,9 +172,7 @@ namespace patrol_robot
             return 1;
         }
 
-        // -----------------------------------------------------------------
         // Groot2 可视化（可选）
-        // -----------------------------------------------------------------
         std::unique_ptr<BT::Groot2Publisher> groot;
         if (enable_groot_)
         {
@@ -182,9 +181,9 @@ namespace patrol_robot
             RCLCPP_INFO(get_logger(), "Groot2 监听端口 %d", groot_port_);
         }
 
-        // -----------------------------------------------------------------
-        // 核心：tick 与 spin 交替进行，节点内部绝不 spin
-        // -----------------------------------------------------------------
+
+        // 主循环
+        // 行为树需要tick，定期检查；ROS2节点需要spin处理回调，因此在主循环中交替进行
         rclcpp::executors::SingleThreadedExecutor executor;
         executor.add_node(node);
 
@@ -193,13 +192,12 @@ namespace patrol_robot
 
         while (rclcpp::ok() && status == BT::NodeStatus::RUNNING)
         {
-            status = tree.tickExactlyOnce(); // ← 唯一改动
-            executor.spin_some();
+            status = tree.tickExactlyOnce();    // tick行为树
+            executor.spin_some();   // spin处理ROS2回调,spin_some()只处理当前时刻所有就绪的回调，执行完就返回；spin则会一直阻塞调用
             std::this_thread::sleep_for(std::chrono::milliseconds(bt_tick_ms_));
         }
 
-        // 收尾：让正在 RUNNING 的节点（如导航）走 onHalted() 取消目标
-        tree.haltTree();
+        tree.haltTree();    // 停止行为树，释放资源
 
         RCLCPP_INFO(get_logger(), "行为树结束，status=%d", static_cast<int>(status));
         return status == BT::NodeStatus::SUCCESS ? 0 : 2;

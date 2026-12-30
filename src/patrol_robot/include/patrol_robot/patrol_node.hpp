@@ -49,9 +49,6 @@ namespace patrol_robot
         int groot_port_{1667};
     };
 
-    /// 内置默认行为树
-    extern const char *kDefaultTreeXml;
-
 } // namespace patrol_robot
 
 #endif // PATROL_ROBOT__PATROL_NODE_HPP_
