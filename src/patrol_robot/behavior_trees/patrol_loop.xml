@@ -1,15 +1,15 @@
 <root BTCPP_format="4" main_tree_to_execute="PatrolLoop">
   <BehaviorTree ID="PatrolLoop">
-    <KeepRunningUntilFailure>
-      <Sequence>
-        <NextWaypoint goal="{goal}" index="{idx}"/>
-        <ForceSuccess>
+    <KeepRunningUntilFailure>        # 装饰器,不断tick子节点,直到子节点返回失败
+      <Sequence>    # 控制节点,内部子节点按照顺序执行,前一个success再继续下一个;子节点失败则直接返回失败
+        <NextWaypoint goal="{goal}" index="{idx}"/>    # 自定义动作节点,把目标位姿和索引,写入黑板变量,供其他节点读取
+        <ForceSuccess>    # 装饰器,强制成功,子节点失败了也返回成功。非关键动作,即使失败了也不要影响整个运动
           <Sequence>
-            <RetryUntilSuccessful num_attempts="3">
-              <NavigateToPose goal="{goal}"/>
+            <RetryUntilSuccessful num_attempts="3">    # 装饰器,最多尝试三次,三次后返回失败
+              <NavigateToPose goal="{goal}"/>    # 标准nav2动作节点,导航到目的地
             </RetryUntilSuccessful>
-            <SpeakText index="{idx}"/>
-            <CaptureImage index="{idx}"/>
+            <SpeakText index="{idx}"/>    # 自定义动作节点,语音播报
+            <CaptureImage index="{idx}"/>    # 自定义动作节点,抓图
           </Sequence>
         </ForceSuccess>
       </Sequence>

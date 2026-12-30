@@ -15,7 +15,6 @@ find_package(patrol_interfaces REQUIRED)
 find_package(behaviortree_cpp REQUIRED)
 
 add_executable(patrol_node
-  src/main.cpp
   src/patrol_node.cpp
 )
 

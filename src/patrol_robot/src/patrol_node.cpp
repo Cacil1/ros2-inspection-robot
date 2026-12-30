@@ -11,34 +11,13 @@
 
 namespace patrol_robot
 {
-    const char *kDefaultTreeXml = R"(
-<root BTCPP_format="4" main_tree_to_execute="PatrolLoop">
-  <BehaviorTree ID="PatrolLoop">
-    <KeepRunningUntilFailure>
-      <Sequence>
-        <NextWaypoint goal="{goal}" index="{idx}"/>
-        <ForceSuccess>
-          <Sequence>
-            <RetryUntilSuccessful num_attempts="3">
-              <NavigateToPose goal="{goal}"/>
-            </RetryUntilSuccessful>
-            <SpeakText index="{idx}"/>
-            <CaptureImage index="{idx}"/>
-          </Sequence>
-        </ForceSuccess>
-      </Sequence>
-    </KeepRunningUntilFailure>
-  </BehaviorTree>
-</root>
-)";
-
     PatrolNode::PatrolNode(const rclcpp::NodeOptions &options)
         : rclcpp::Node("patrol_node", options)
     {
         this->declare_parameter<std::vector<double>>("waypoints", std::vector<double>{});
         this->declare_parameter<std::string>("image_dir", "/tmp/patrol_images");
         this->declare_parameter<bool>("loop", true);
-        this->declare_parameter<std::string>("bt_xml", "");
+        this->declare_parameter<std::string>("bt_xml", "behavior_trees/patrol_loop.xml");
         this->declare_parameter<int>("bt_tick_ms", 100);
         this->declare_parameter<bool>("enable_groot", true);
         this->declare_parameter<int>("groot_port", 1667);
@@ -179,15 +158,17 @@ namespace patrol_robot
         blackboard->set<PatrolNode *>("patrol", this);
 
         BT::Tree tree;
-        if (!bt_xml_.empty())
+        std::string pkg_share = ament_index_cpp::get_package_share_directory("patrol_robot");
+        std::string bt_xml_path = pkg_share + "/" + bt_xml_;
+        if (!bt_xml_path.empty())
         {
-            RCLCPP_INFO(get_logger(), "从文件加载行为树: %s", bt_xml_.c_str());
-            tree = factory.createTreeFromFile(bt_xml_, blackboard);
+            RCLCPP_INFO(get_logger(), "从文件加载行为树: %s", bt_xml_path.c_str());
+            tree = factory.createTreeFromFile(bt_xml_path, blackboard);
         }
         else
         {
-            RCLCPP_INFO(get_logger(), "使用内置默认行为树");
-            tree = factory.createTreeFromText(kDefaultTreeXml, blackboard);
+            RCLCPP_ERROR(get_logger(), "找不到行为树");
+            return 1;
         }
 
         // -----------------------------------------------------------------
@@ -225,3 +206,16 @@ namespace patrol_robot
     }
 
 } // namespace patrol_robot
+
+int main(int argc, char **argv)
+{
+    rclcpp::init(argc, argv);
+
+    // 注意：这里不要调用 rclcpp::spin(node)
+    // executor 的驱动权在 PatrolNode::run() 的 tick 循环里
+    auto node = std::make_shared<patrol_robot::PatrolNode>();
+    const int rc = node->run();
+
+    rclcpp::shutdown();
+    return rc;
+}
