@@ -29,19 +29,23 @@ namespace patrol_robot
 
         static BT::PortsList providedPorts();
 
-        BT::NodeStatus onStart() override;
-        BT::NodeStatus onRunning() override;
-        void onHalted() override;
+        BT::NodeStatus onStart() override;      // 节点第一次被 tick 时调用
+        BT::NodeStatus onRunning() override;    // 后续每次tick时调用
+        void onHalted() override;   // 节点被终止
 
     private:
         rclcpp::Node::SharedPtr node_;
         rclcpp_action::Client<NavigateToPose>::SharedPtr client_;
 
-        NavigateToPose::Goal goal_;
-        rclcpp_action::ClientGoalHandle<NavigateToPose>::SharedPtr goal_handle_;
+        NavigateToPose::Goal goal_;     // NavigateToPose请求实例
 
-        std::shared_future<rclcpp_action::ClientGoalHandle<NavigateToPose>::SharedPtr> goal_future_;
-        std::shared_future<rclcpp_action::ClientGoalHandle<NavigateToPose>::WrappedResult> result_future_;
+        //     发请求  →  服务端接受  →  执行中  →  出结果
+        //              ↑              ↑           ↑
+        //      goal_future_     goal_handle_   result_future_
+        //      (等接受回执)      (接受后的凭证)   (等结果就绪)
+        rclcpp_action::ClientGoalHandle<NavigateToPose>::SharedPtr goal_handle_;    // 服务端接受 goal 后返回的句柄
+        std::shared_future<rclcpp_action::ClientGoalHandle<NavigateToPose>::SharedPtr> goal_future_;    // async_send_goal 返回的 future，等 goal 被服务端接受
+        std::shared_future<rclcpp_action::ClientGoalHandle<NavigateToPose>::WrappedResult> result_future_;      // async_get_result 返回的 future，等导航最终结果
         bool result_ready_{false};
     };
 

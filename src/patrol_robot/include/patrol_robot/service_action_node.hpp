@@ -12,11 +12,6 @@
 namespace patrol_robot
 {
 
-    /**
-     * @brief 服务调用型 BT 节点的通用基类
-     *
-     * 子类只需实现 fillRequest()，可选重写 isSucceeded()。
-     */
     template <typename ServiceT>
     class ServiceActionNode : public BT::StatefulActionNode
     {

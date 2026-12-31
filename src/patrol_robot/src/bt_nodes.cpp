@@ -16,22 +16,27 @@ namespace patrol_robot
         const std::string &name, const BT::NodeConfig &cfg)
         : BT::StatefulActionNode(name, cfg)
     {
+        // 在patrol_node.cpp中将ROS2节点指针和PatrolNode指针存入黑板
+        // 这里从黑板中取出来，主要为了显示日志、创建client等
         if (!config().blackboard->get<rclcpp::Node::SharedPtr>("node", node_))
         {
             throw BT::RuntimeError("NavigateToPoseAction: blackboard 缺少键 'node'");
         }
+
+        // 创建导航客户端
         client_ = rclcpp_action::create_client<NavigateToPose>(node_, "navigate_to_pose");
     }
 
     BT::PortsList NavigateToPoseAction::providedPorts()
     {
+        // 定义goal端口
         return {BT::InputPort<geometry_msgs::msg::PoseStamped>("goal", "导航目标位姿")};
     }
 
     BT::NodeStatus NavigateToPoseAction::onStart()
     {
         geometry_msgs::msg::PoseStamped goal;
-        if (!getInput("goal", goal))
+        if (!getInput("goal", goal))        // 从端口读goal，参考patrol_loop.xml中，NextWaypoint已经提前把坐标写进了goal黑板，并且将黑板goal传给了NavigateToPoseAction的goal端口
         {
             RCLCPP_WARN(node_->get_logger(), "NavigateToPose: 未设置 goal");
             return BT::NodeStatus::FAILURE;
@@ -56,12 +61,16 @@ namespace patrol_robot
             {
                 return BT::NodeStatus::RUNNING;
             }
+
+            // 接受之后，可以通过get拿到凭证goal_handle_
             goal_handle_ = goal_future_.get();
             if (!goal_handle_)
             {
                 RCLCPP_WARN(node_->get_logger(), "NavigateToPose: 目标被拒绝");
                 return BT::NodeStatus::FAILURE;
             }
+
+            // 目标被接受，开始等待结果
             result_future_ = client_->async_get_result(goal_handle_);
             result_ready_ = true;
             return BT::NodeStatus::RUNNING;
