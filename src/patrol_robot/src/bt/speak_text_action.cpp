@@ -4,11 +4,6 @@
 
 namespace patrol_robot
 {
-
-    // =====================================================================
-    // SpeakTextAction
-    // =====================================================================
-
     SpeakTextAction::SpeakTextAction(
         const std::string &name, const BT::NodeConfig &cfg)
         : BT::StatefulActionNode(name, cfg)

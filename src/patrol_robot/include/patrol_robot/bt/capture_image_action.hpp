@@ -11,10 +11,8 @@
 
 namespace patrol_robot
 {
+    class PatrolNode;
 
-    class PatrolNode;   // 前向声明
-
-    // 图像采集
     class CaptureImageAction : public BT::StatefulActionNode
     {
     public:

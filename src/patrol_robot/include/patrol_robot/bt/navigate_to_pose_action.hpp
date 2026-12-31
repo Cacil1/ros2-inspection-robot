@@ -13,7 +13,6 @@
 
 namespace patrol_robot
 {
-
     using NavigateToPose = nav2_msgs::action::NavigateToPose;
 
     // 导航到目标点：两阶段状态机（goal 被接受 → 拿到结果）

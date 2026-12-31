@@ -5,11 +5,6 @@
 
 namespace patrol_robot
 {
-
-    // =====================================================================
-    // NavigateToPoseAction
-    // =====================================================================
-
     NavigateToPoseAction::NavigateToPoseAction(
         const std::string &name, const BT::NodeConfig &cfg)
         : BT::StatefulActionNode(name, cfg)

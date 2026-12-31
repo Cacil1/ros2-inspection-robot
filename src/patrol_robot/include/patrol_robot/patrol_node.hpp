@@ -15,7 +15,6 @@
 
 namespace patrol_robot
 {
-
     class PatrolNode : public rclcpp::Node
     {
     public:

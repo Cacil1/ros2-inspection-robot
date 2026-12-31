@@ -9,7 +9,7 @@
 namespace patrol_robot
 {
 
-    class PatrolNode;   // 前向声明
+    class PatrolNode;
 
     // 取下一个巡检点
     class NextWaypoint : public BT::StatefulActionNode

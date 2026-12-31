@@ -4,11 +4,6 @@
 
 namespace patrol_robot
 {
-
-    // =====================================================================
-    // NextWaypoint
-    // =====================================================================
-
     NextWaypoint::NextWaypoint(
         const std::string &name, const BT::NodeConfig &cfg)
         : BT::StatefulActionNode(name, cfg)

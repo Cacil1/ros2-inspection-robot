@@ -6,11 +6,6 @@
 
 namespace patrol_robot
 {
-
-    // =====================================================================
-    // CaptureImageAction
-    // =====================================================================
-
     CaptureImageAction::CaptureImageAction(
         const std::string &name, const BT::NodeConfig &cfg)
         : BT::StatefulActionNode(name, cfg)

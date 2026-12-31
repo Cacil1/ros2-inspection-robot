@@ -11,8 +11,6 @@
 
 namespace patrol_robot
 {
-
-    // 语音播报
     class SpeakTextAction : public BT::StatefulActionNode
     {
     public:
