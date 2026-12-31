@@ -7,7 +7,11 @@
 #include <type_traits>
 #include <utility>
 
-#include "patrol_robot/bt_nodes.hpp"
+#include "ament_index_cpp/get_package_share_directory.hpp"
+#include "patrol_robot/bt/capture_image_action.hpp"
+#include "patrol_robot/bt/navigate_to_pose_action.hpp"
+#include "patrol_robot/bt/next_waypoint.hpp"
+#include "patrol_robot/bt/speak_text_action.hpp"
 
 namespace patrol_robot
 {

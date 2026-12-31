@@ -13,10 +13,14 @@ find_package(geometry_msgs REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(patrol_interfaces REQUIRED)
 find_package(behaviortree_cpp REQUIRED)
+find_package(ament_index_cpp REQUIRED)
 
 add_executable(patrol_node
-  src/bt_nodes.cpp
   src/patrol_node.cpp
+  src/bt/navigate_to_pose_action.cpp
+  src/bt/speak_text_action.cpp
+  src/bt/capture_image_action.cpp
+  src/bt/next_waypoint.cpp
 )
 
 ament_target_dependencies(patrol_node
@@ -26,11 +30,12 @@ ament_target_dependencies(patrol_node
   nav2_msgs
   patrol_interfaces
   behaviortree_cpp
+  ament_index_cpp
 )
 
-target_include_directories(patrol_node
-  PRIVATE
-  include
+target_include_directories(patrol_node PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
 )
 
 install(TARGETS patrol_node
